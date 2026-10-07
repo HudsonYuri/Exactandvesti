@@ -9,7 +9,8 @@
     "start": "node dist/index.js",
     "dry-run": "cross-env DRY_RUN=true tsx src/index.ts",
     "migrate": "tsx src/db/migrations.ts",
-    "painel": "tsx src/painel/server.ts"
+    "painel": "tsx src/painel/server.ts",
+    "start:prod": "tsx src/painel/server.ts"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
@@ -18,18 +19,21 @@
     "express": "^4.19.2",
     "pino": "^9.4.0",
     "pino-pretty": "^11.2.2",
-    "zod": "^3.23.8"
+    "zod": "^3.23.8",
+    "tsx": "^4.19.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.11",
     "@types/express": "^4.17.21",
     "@types/node": "^22.5.0",
     "cross-env": "^7.0.3",
-    "tsx": "^4.19.0",
     "typescript": "^5.5.4"
   },
   "allowScripts": {
     "better-sqlite3@11.10.0": true,
     "esbuild@0.28.2": true
+  },
+  "engines": {
+    "node": ">=20.0.0"
   }
 }
