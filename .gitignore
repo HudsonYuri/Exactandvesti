@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+logs/*.log
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+*.log
+.DS_Store
+relatorios/
+*.bak*
