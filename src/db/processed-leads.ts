@@ -1,6 +1,6 @@
 import { dbRun, dbGet } from './database';
 
-export type LeadStatus = 'PENDING' | 'SUCCESS' | 'ERROR' | 'SKIPPED';
+export type LeadStatus = 'PENDING' | 'SUCCESS' | 'ERROR' | 'SKIPPED' | 'EXISTS';
 
 export interface ProcessedLead {
   vesti_customer_id: string;
@@ -19,7 +19,7 @@ export interface ProcessedLead {
 
 export async function jaFoiProcessado(vestiCustomerId: string): Promise<boolean> {
   const row = await dbGet(
-    `SELECT 1 FROM processed_leads WHERE vesti_customer_id = ? AND status = 'SUCCESS'`,
+    `SELECT 1 FROM processed_leads WHERE vesti_customer_id = ? AND status IN ('SUCCESS', 'EXISTS')`,
     [vestiCustomerId]
   );
   return !!row;
@@ -66,7 +66,18 @@ export async function registrarTentativa(lead: ProcessedLead) {
   );
 }
 
+// Garante que a linha exista antes do UPDATE. Sem isso, um lead enviado em
+// modo producao sem um dry-run antes nunca era registrado, e o bot tentava
+// cria-lo de novo a cada execucao.
+async function garantirLinha(vestiCustomerId: string) {
+  await dbRun(
+    `INSERT OR IGNORE INTO processed_leads (vesti_customer_id, status) VALUES (?, 'PENDING')`,
+    [vestiCustomerId]
+  );
+}
+
 export async function marcarSucesso(vestiCustomerId: string, exactLeadId: string) {
+  await garantirLinha(vestiCustomerId);
   await dbRun(
     `UPDATE processed_leads SET
       status = 'SUCCESS',
@@ -79,10 +90,25 @@ export async function marcarSucesso(vestiCustomerId: string, exactLeadId: string
   );
 }
 
+export async function marcarJaExistente(vestiCustomerId: string, mensagem: string) {
+  await garantirLinha(vestiCustomerId);
+  await dbRun(
+    `UPDATE processed_leads SET
+      status = 'EXISTS',
+      mensagem_erro = ?,
+      processed_at = CURRENT_TIMESTAMP,
+      updated_at = CURRENT_TIMESTAMP
+     WHERE vesti_customer_id = ?`,
+    [mensagem, vestiCustomerId]
+  );
+}
+
 export async function marcarErro(vestiCustomerId: string, mensagem: string) {
+  await garantirLinha(vestiCustomerId);
   await dbRun(
     `UPDATE processed_leads SET
       status = 'ERROR',
+      tentativas = tentativas + 1,
       mensagem_erro = ?,
       updated_at = CURRENT_TIMESTAMP
      WHERE vesti_customer_id = ?`,

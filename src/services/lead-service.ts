@@ -7,6 +7,7 @@ import {
   registrarTentativa,
   marcarSucesso,
   marcarErro,
+  marcarJaExistente,
 } from '../db/processed-leads';
 import { logger } from '../utils/logger';
 import { env } from '../config/env';
@@ -152,23 +153,28 @@ export class LeadService {
 
     const validacao = validarLead(cliente);
     if (!validacao.valido) {
-      await await registrarTentativa({ vesti_customer_id: id, status: 'SKIPPED', mensagem_erro: validacao.motivo });
+      await registrarTentativa({ vesti_customer_id: id, status: 'SKIPPED', mensagem_erro: validacao.motivo });
       return { resultado: 'SKIPPED', motivo: validacao.motivo ?? '', exactLeadId: '' };
     }
 
     // Monta o payload no formato correto: { duplicityValidation, lead: { ... } }
-    const payload = mapearParaExact(cliente);
+    let payload;
+    try {
+      payload = mapearParaExact(cliente);
+    } catch (e: any) {
+      return { resultado: 'SKIPPED', motivo: e.message, exactLeadId: '' };
+    }
 
     // Verifica duplicidade pelo telefone normalizado
     const existente = await this.exact.buscarLeadPorTelefone(payload.lead.phone);
     if (existente) {
-      await await registrarTentativa({ vesti_customer_id: id, status: 'SKIPPED', mensagem_erro: 'Lead ja existe no Exact' });
+      await registrarTentativa({ vesti_customer_id: id, status: 'SKIPPED', mensagem_erro: 'Lead ja existe no Exact' });
       return { resultado: 'SKIPPED', motivo: 'Lead ja existe no Exact', exactLeadId: String(existente.id ?? '') };
     }
 
     if (env.DRY_RUN) {
       logger.info(`[DRY-RUN] [${id}] Lead SERIA criado: ${payload.lead.name}`);
-      await await registrarTentativa({
+      await registrarTentativa({
         vesti_customer_id: id,
         status: 'PENDING',
         nome: payload.lead.name,
@@ -185,6 +191,13 @@ export class LeadService {
       logger.info(`[${id}] Lead criado no Exact - ID ${exactLeadId}`);
       return { resultado: 'SUCCESS', motivo: '', exactLeadId: String(exactLeadId) };
     } catch (e: any) {
+      // O Exact recusa com 400 "Lead already exists" quando o lead ja esta la.
+      // Isso nao e erro: registra como ja existente para nao tentar de novo.
+      if (/already exists/i.test(e.message)) {
+        await marcarJaExistente(id, 'Lead ja existia no Exact');
+        logger.info(`[${id}] Lead ja existia no Exact`);
+        return { resultado: 'SKIPPED', motivo: 'Lead ja existia no Exact', exactLeadId: '' };
+      }
       await marcarErro(id, e.message);
       logger.error(`[${id}] erro: ${e.message}`);
       return { resultado: 'ERROR', motivo: e.message, exactLeadId: '' };

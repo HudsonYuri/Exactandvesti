@@ -4,7 +4,11 @@ import fs from 'fs';
 
 dotenv.config();
 
-const isProduction = process.env.NODE_ENV === 'production';
+// Usa o Turso sempre que as credenciais existirem. Antes dependia de
+// NODE_ENV=production: sem essa variavel, o Render usava um SQLite local que
+// e apagado a cada reinicio, e o controle de leads enviados se perdia.
+const isProduction =
+  !!process.env.TURSO_DATABASE_URL || process.env.NODE_ENV === 'production';
 
 export interface DbRun {
   (sql: string, params?: any[]): Promise<any>;

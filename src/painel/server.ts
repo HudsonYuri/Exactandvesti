@@ -25,10 +25,10 @@ app.get('/api/status', (_req, res) => {
   res.json({ ...estado, dryRun: env.DRY_RUN });
 });
 
-app.post('/api/iniciar', async (req, res) => {
-  if (estado.rodando) return res.status(409).json({ erro: 'Ja esta rodando' });
+type Modo = 'teste' | 'envio';
 
-  const modo: 'teste' | 'envio' = req.body?.modo === 'envio' ? 'envio' : 'teste';
+function iniciarExecucao(modo: Modo): boolean {
+  if (estado.rodando) return false;
 
   estado.rodando = true;
   estado.cancelar = false;
@@ -39,13 +39,17 @@ app.post('/api/iniciar', async (req, res) => {
   estado.total = 0;
   estado.resultado = null;
 
-  res.json({ iniciado: true, modo: estado.modo });
+  void executar(modo);
+  return true;
+}
+
+async function executar(modo: Modo) {
+  // Força DRY_RUN conforme o modo escolhido e restaura no fim, mesmo se der
+  // erro ou o usuario clicar em Parar.
+  const dryRunOriginal = env.DRY_RUN;
+  (env as any).DRY_RUN = modo === 'teste';
 
   try {
-    // Força DRY_RUN conforme o modo escolhido
-    const dryRunOriginal = env.DRY_RUN;
-    (env as any).DRY_RUN = modo === 'teste';
-
     await runMigrations();
     const service = new LeadService();
     const resultado = await service.sincronizar((p: SyncProgress) => {
@@ -56,19 +60,37 @@ app.post('/api/iniciar', async (req, res) => {
       estado.mensagem = p.mensagem ?? '';
     });
 
-    // Restaura DRY_RUN
-    (env as any).DRY_RUN = dryRunOriginal;
-
     estado.resultado = resultado;
-    estado.rodando = false;
     estado.etapa = 'concluido';
     estado.mensagem = 'Concluído';
   } catch (e: any) {
-    estado.rodando = false;
     estado.etapa = 'erro';
     estado.mensagem = e.message;
     logger.error(e.message);
+  } finally {
+    (env as any).DRY_RUN = dryRunOriginal;
+    estado.rodando = false;
   }
+}
+
+app.post('/api/iniciar', (req, res) => {
+  const modo: Modo = req.body?.modo === 'envio' ? 'envio' : 'teste';
+  if (!iniciarExecucao(modo)) return res.status(409).json({ erro: 'Ja esta rodando' });
+  res.json({ iniciado: true, modo: estado.modo });
+});
+
+// Envio automatico: um agendador externo (cron-job.org ou Cron Job do Render)
+// chama /api/cron?chave=<CRON_SECRET>. A chamada tambem acorda a instancia
+// gratuita do Render. Sem CRON_SECRET configurado, o endereco fica desligado.
+app.all('/api/cron', (req, res) => {
+  const segredo = process.env.CRON_SECRET;
+  if (!segredo) return res.status(404).json({ erro: 'CRON_SECRET nao configurado' });
+
+  const chave = req.query.chave ?? req.get('x-cron-secret');
+  if (chave !== segredo) return res.status(401).json({ erro: 'Chave invalida' });
+
+  if (!iniciarExecucao('envio')) return res.json({ iniciado: false, motivo: 'Ja esta rodando' });
+  res.json({ iniciado: true, modo: estado.modo });
 });
 
 app.post('/api/parar', (_req, res) => {

@@ -9,7 +9,7 @@ async function main() {
   logger.info(`  Modo: ${env.DRY_RUN ? 'DRY-RUN 🧪' : 'PRODUÇÃO ⚡'}`);
   logger.info('══════════════════════════════════════════');
 
-  await await runMigrations();
+  await runMigrations();
   const service = new LeadService();
   await service.sincronizar();
 }
